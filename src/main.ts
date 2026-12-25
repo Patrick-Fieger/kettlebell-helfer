@@ -1,5 +1,6 @@
 import './ui/stil.css';
 import type {Einstellungen} from './einstellungen';
+import {richteOfflineEin} from './plattform/aktualisierung';
 import {Wachhalten} from './plattform/wachhalten';
 import {fixiere,mischePlan,passePlanAn,setzeAusschluss,tauscheUebung,type Planstand} from './plan/planstand';
 import {zufallMitSeed,zufallsSeed} from './plan/zufall';
@@ -116,3 +117,5 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keyup',e=>{if(aktuell&&!aktuell.screen.fragtNach&&e.code==='Space')e.preventDefault();});
 
 zeigeStart();
+// Der Hinweis steht nur auf dem Einstellungs-Screen, im Workout stört nichts
+richteOfflineEin(start.zeigeUpdate);

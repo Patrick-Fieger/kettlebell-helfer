@@ -28,6 +28,7 @@ button:disabled{opacity:.35;cursor:default}
 .kopf{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
 .kopf h1{font-size:clamp(20px,6.2vw,26px);line-height:1.1;letter-spacing:-.02em}.kopf .zweit{flex:none;padding:0 14px}
 .karte{background:var(--karte);border-radius:16px;padding:4px 16px}
+.update{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#ffe7a3;border-radius:16px;padding:8px 8px 8px 16px;margin-bottom:12px;font-weight:600}.update .zweit{flex:none;background:var(--karte)}
 .einst{padding-bottom:calc(var(--s-u) + 108px)}
 .einst section>*+*{margin-top:12px}.rechts{margin-top:24px}
 .segmente{display:grid;grid-template-columns:repeat(3,1fr);background:#d8e3f0;border-radius:14px;padding:4px}

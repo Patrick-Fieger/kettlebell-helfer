@@ -11,7 +11,11 @@ export interface EinstellungsAktionen{
   mische():void;tausche(id:string):void;fixiere(id:string):void;schliesseAus(id:string,aus:boolean):void;
   start():void;alleUebungen():void;tonTest(melde:(text:string)=>void):void;
 }
-export interface Screen{wurzel:HTMLElement;zeige?(e:Einstellungen,p:Planstand,hinweis?:string):void}
+export interface EinstellungsScreen{
+  wurzel:HTMLElement;
+  zeige(e:Einstellungen,p:Planstand,hinweis?:string):void;
+  zeigeUpdate(uebernehmen:()=>void):void;
+}
 
 const FELDER:[ZahlFeld,string,string][]=[['runden','Runden',''],['uebungen','Übungen pro Runde',''],['dauer','Übungsdauer','s'],['pause','Pause zwischen Übungen','s'],['rundenpause','Rundenpause','s']];
 
@@ -32,7 +36,7 @@ function schalter(id:string,text:string,tu:(an:boolean)=>void,zusatz?:string){
   return {i,zeile:el('label',{class:'schalter',for:id},el('span',{},text,zusatz&&el('small',{},zusatz)),i)};
 }
 
-export function baueEinstellungen(a:EinstellungsAktionen):Required<Screen>{
+export function baueEinstellungen(a:EinstellungsAktionen):EinstellungsScreen{
   let e:Einstellungen,p:Planstand;
 
   const segmente=(Object.entries(BEREICHE) as [Bereich,string][]).map(([k,t])=>({k,b:el('button',{type:'button',click:()=>a.aendere({bereich:k})},t)}));
@@ -77,8 +81,12 @@ export function baueEinstellungen(a:EinstellungsAktionen):Required<Screen>{
     return {li,fix};
   };
 
+  let uebernimm=()=>{};
+  const update=el('div',{class:'update',role:'status',hidden:true},el('span',{},'Eine neue Version ist da.'),
+    el('button',{type:'button',class:'zweit',click:()=>uebernimm()},'Jetzt laden'));
   const wurzel=el('div',{class:'seite einst'},
     el('header',{class:'kopf'},el('h1',{},'Kettlebell-Helfer'),el('button',{type:'button',class:'zweit',click:()=>a.alleUebungen()},'Alle Übungen')),
+    update,
     el('main',{},
       el('section',{class:'links','aria-label':'Einstellungen'},
         el('div',{class:'segmente',role:'group','aria-label':'Bereich'},...segmente.map(s=>s.b)),
@@ -90,7 +98,7 @@ export function baueEinstellungen(a:EinstellungsAktionen):Required<Screen>{
         meldung,mangel,liste)),
     el('footer',{class:'fuss'},el('div',{},el('span',{},'Gesamtdauer'),dauer),start));
 
-  return {wurzel,zeige(ne,np,hinweis=''){
+  return {wurzel,zeigeUpdate(tu){uebernimm=tu;update.hidden=false;},zeige(ne,np,hinweis=''){
     e=ne;p=np;
     for(const s of segmente)s.b.setAttribute('aria-pressed',String(s.k===e.bereich));
     for(const z of zahlen)z.zeige();
