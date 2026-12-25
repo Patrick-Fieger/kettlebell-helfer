@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kettlebell-Figur Referenz</title>
+<style>:root{--bg:#f1f1ec;--card:#fff;--ink:#1d2126;--mute:#646b73;--leg:#4a5b70;--leg2:#8d9bab;--shoe:#22282f;--shoe2:#6d7884;--skin:#cd9470;--skin2:#dfbca4;--hair:#38302b;--torso:#d9482b;--bell:#16191d;--handle:#3d444c;--shine:#59616a;--edge:rgba(20,24,28,.28);--shadow:rgba(20,24,28,.10);--floor:#d3d1c8;--bench:#d8c3a0;--bench2:#b99f77;--tag:#e8e7e0}
+@media (prefers-color-scheme:dark){:root{--bg:#121518;--card:#1d2227;--ink:#f1efe9;--mute:#a0a7ae;--leg:#8fa3ba;--leg2:#5a6877;--shoe:#e4e8ec;--shoe2:#8d969f;--skin:#d9a583;--skin2:#94705a;--hair:#6a574b;--torso:#ff6a48;--bell:#f1efe9;--handle:#b9bfc5;--shine:#fff;--edge:rgba(0,0,0,.4);--shadow:rgba(0,0,0,.32);--floor:#39414a;--bench:#8a7551;--bench2:#64543a;--tag:#2c333a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;padding:24px 16px 56px}main{max-width:1180px;margin:0 auto}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:19px;margin:36px 0 12px}h2 small{font-weight:400;color:var(--mute);font-size:15px}p{margin:0;color:var(--mute);max-width:64ch}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(165px,1fr))}
+figure{margin:0;background:var(--card);border-radius:12px;padding:10px;cursor:pointer}figcaption{font-weight:600;font-size:15px;line-height:1.25;margin-top:6px}figcaption span{display:block;font-weight:400;color:var(--mute);font-size:13px;margin-top:3px}
+.tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}.tags i{font-style:normal;font-size:12px;background:var(--tag);border-radius:5px;padding:2px 6px}
+svg{display:block;width:100%;aspect-ratio:1}</style></head><body><main>
+<h1>Alle <span id="n"></span> Übungen in Bewegung</h1>
+<p>Eine Kettlebell, live berechnete Bewegungen. Tippe auf eine einseitige Übung, um die andere Seite zu sehen.</p>
+<div id="root"></div></main>
+<script>
+/* ===== 1. Figur-Engine (3D) =====
+   Einheiten cm. x = Blickrichtung, y = oben, z = rechte Körperseite, Boden y = 0.
+   Eine Pose beschreibt nur Hüfte, Rumpf, Füße und Hände. Knie und Ellenbogen
+   berechnet die inverse Kinematik: Knochenlängen bleiben gleich, Standfüße fest. */
+const L={thigh:43,shin:42,torso:49,upper:29,fore:26,hip:9,sh:17};
+const RAD=Math.PI/180, S=Math.sin, C=Math.cos;
+const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k], sub=(a,b)=>add(a,b,-1);
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2], len=a=>Math.hypot(...a);
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{const l=len(a)||1e-9;return [a[0]/l,a[1]/l,a[2]/l];};
+const mix=(a,b,k)=>[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k];
+const smooth=u=>{u=Math.max(0,Math.min(1,u));return u*u*(3-2*u);};
+
+function ik(a,b,l1,l2,poleOf){            // Zwei-Knochen-IK mit Beugerichtung
+  const v=sub(b,a),raw=len(v)||1e-6,n=norm(v),d=Math.min(l1+l2-.05,Math.max(Math.abs(l1-l2)+.05,raw));
+  const p=(l1*l1-l2*l2+d*d)/(2*d),h=Math.sqrt(Math.max(0,l1*l1-p*p)),pole=poleOf(n);
+  const q=norm(sub(pole,n.map(c=>c*dot(pole,n))));
+  return {mid:add(add(a,n,p),q,h),end:add(a,n,d),miss:Math.abs(raw-d)};
+}
+/* Periodische monotone kubische Interpolation: weich, ohne Überschwingen */
+function curve(ts,vs){
+  const n=ts.length,h=[],s=[],m=[];
+  for(let i=0;i<n;i++){const j=(i+1)%n;h[i]=(j?ts[j]:ts[0]+1)-ts[i];s[i]=(vs[j]-vs[i])/h[i];}
+  for(let i=0;i<n;i++){const p=(i+n-1)%n;if(s[p]*s[i]<=0)m[i]=0;else{const a=2*h[i]+h[p],b=h[i]+2*h[p];m[i]=(a+b)/(a/s[p]+b/s[i]);}}
+  return t=>{t=((t-ts[0])%1+1)%1+ts[0];let i=n-1;while(i>0&&ts[i]>t)i--;
+    const j=(i+1)%n,u=(t-ts[i])/h[i],u2=u*u,u3=u2*u;
+    return (2*u3-3*u2+1)*vs[i]+(u3-2*u2+u)*h[i]*m[i]+(3*u2-2*u3)*vs[j]+(u3-u2)*h[i]*m[j];};
+}
+/* Kanäle einer Pose
+   x y z Hüfte | yaw Drehung | tr Neigung vor (90 = waagerecht, -90 = Rückenlage) | sl Neigung rechts
+   tw Schulterdrehung | hd Kopf nicken
+   Rx Ry Rz Sprunggelenk rechts, Rp Fuß auf Zehen, Rt Zehen nach außen (L.. ebenso links)
+   ra rr rz Hand rechts: Winkel ab Schulter (0 unten, 90 vorn, 180 oben), Abstand, seitlich
+   re Ellenbogen nach außen | rw=1: Hand an festem Punkt rX rY rZ (l.. ebenso links)
+   ka kl Richtung Griff -> Kugel | sw 0 = rechte Hand hält, 1 = linke | bX bY bZ freie Kugel */
+const DEF={x:0,y:92.4,z:0,yaw:0,tr:1,sl:0,tw:0,hd:0,
+  Rx:0,Ry:8,Rz:11,Rp:0,Rt:6,Lx:0,Ly:8,Lz:-11,Lp:0,Lt:6,
+  ra:3,rr:53,rz:0,re:0,rw:0,rX:0,rY:0,rZ:0,la:3,lr:53,lz:0,le:0,lw:0,lX:0,lY:0,lZ:0,
+  ka:0,kl:0,sw:0,bX:0,bY:27.5,bZ:0};
+function compile(ex){
+  if(ex.fn)return t=>({...DEF,...ex.base,...ex.fn(((t%1)+1)%1)});
+  // Feste Handpunkte gelten auch für Keyframes, die sie nicht nennen (sauberes Überblenden)
+  const fix={};for(const ch of ['rX','rY','rZ','lX','lY','lZ']){const k=ex.keys.find(k=>ch in k);if(k)fix[ch]=k[ch];}
+  const full=ex.keys.map(k=>({...DEF,...fix,...ex.base,...k})),ts=ex.keys.map(k=>k.t),c={};
+  for(const ch in DEF)c[ch]=curve(ts,full.map(k=>k[ch]));
+  return t=>{const p={};for(const ch in c)p[ch]=c[ch](t);return p;};
+}
+function solve(ex,p){
+  const yw=p.yaw*RAD,tr=p.tr*RAD;
+  const turn=v=>[v[0]*C(yw)-v[2]*S(yw),v[1],v[0]*S(yw)+v[2]*C(yw)];
+  const pitch=(v,a)=>[v[0]*C(a)+v[1]*S(a),-v[0]*S(a)+v[1]*C(a),v[2]];
+  const F=turn([1,0,0]),Z=turn([0,0,1]),sl=p.sl*RAD;
+  const u=turn(pitch([0,C(sl),S(sl)],tr)), r0=turn(pitch([0,-S(sl),C(sl)],tr)), front=turn(pitch([1,0,0],tr));
+  const hr=turn(pitch([0,-S(sl*.3),C(sl*.3)],tr)), tw=p.tw*RAD, r=add(r0.map(c=>c*C(tw)),cross(u,r0),S(tw));
+  const H=[p.x,p.y,p.z],Sh=add(H,u,L.torso);
+  const hipR=add(H,hr,L.hip),hipL=add(H,hr,-L.hip),shR=add(Sh,r,L.sh),shL=add(Sh,r,-L.sh);
+  const leg=(hip,s,side)=>{
+    const a=yw+side*p[s+'t']*RAD,lat=[-S(a),0,C(a)],k=ik(hip,[p[s+'x'],p[s+'y'],p[s+'z']],L.thigh,L.shin,n=>cross(lat,n));
+    const q=p[s+'p']*RAD,fw=[C(a)*C(q),-S(q),S(a)*C(q)],fu=[C(a)*S(q),C(q),S(a)*S(q)];
+    return {...k,hip,fw,fu};
+  };
+  const legR=leg(hipR,'R',1),legL=leg(hipL,'L',-1);
+  const both=ex.grip==='both';
+  const rel=(o,a,d,z)=>add(add(add(o,F,S(a*RAD)*d),[0,-1,0],C(a*RAD)*d),Z,z);
+  let tR=mix(rel(both?Sh:shR,p.ra,p.rr,p.rz),[p.rX,p.rY,p.rZ],p.rw), tL=mix(rel(shL,p.la,p.lr,p.lz),[p.lX,p.lY,p.lZ],p.lw);
+  const ka=p.ka*RAD,kl=p.kl*RAD;
+  let dir=add(add(F.map(c=>c*S(ka)*C(kl)),[0,-1,0],C(ka)*C(kl)),Z,S(kl)), grip=tR;
+  if(ex.grip==='hip'){dir=u.map(c=>-c);grip=add(add(H,front,20),u,23);}   // Kugel liegt auf der Hüfte
+  // Ziel in Reichweite holen: Beim Heben wird der Arm gestreckt, statt dass die Kugel davonfliegt
+  const reach=54.9,gap=ex.gap||3;
+  if(both){for(let i=0;i<4;i++){const d=Math.max(len(sub(add(grip,Z,gap),shR)),len(sub(add(grip,Z,-gap),shL)));if(d>reach)grip=add(Sh,sub(grip,Sh),reach/d);}}
+  else if(p.rw<.999){const v=sub(tR,shR),d=len(v);if(d>reach)tR=add(shR,v,reach/d);}
+  if(p.lw<.999){const v=sub(tL,shL),d=len(v);if(d>reach)tL=add(shL,v,reach/d);}
+  if(both||ex.grip==='hip'){tL=add(grip,Z,-gap);tR=add(grip,Z,gap);}
+  if(ex.support==='knee')tL=add(mix(legL.mid,legL.hip,.12),[1,6,0]);
+  const arm=(sh,h,e,side)=>({sh,...ik(sh,h,L.upper,L.fore,n=>add(cross(Z,n).map(c=>-c*C(e*RAD)),Z,side*S(e*RAD)))});
+  const armR=arm(shR,tR,p.re,1),armL=arm(shL,tL,both?p.re:p.le,-1);
+  if(ex.grip==='none')grip=null;
+  else if(ex.grip==='free')grip=[p.bX,p.bY,p.bZ];
+  else if(!both&&ex.grip!=='hip')grip=mix(armR.end,armL.end,p.sw);
+  const ax=ex.bar==='x'?F:Z; let bar=sub(ax,dir.map(c=>c*dot(ax,dir))); if(len(bar)<.2)bar=sub(F,dir.map(c=>c*dot(F,dir)));
+  const hp=(p.tr+p.hd)*RAD,hu=turn(pitch([0,C(sl*.7),S(sl*.7)],hp)),hf=turn(pitch([1,0,0],hp));
+  return {p,H,Sh,hipR,hipL,shR,shL,legR,legL,armR,armL,head:add(Sh,hu,21),hu,hf,u,grip,dir,bar:norm(bar),
+    ball:grip&&add(grip,dir,17),miss:Math.max(legR.miss,legL.miss,armR.miss,armL.miss)};
+}
+
+/* ===== 2. Zeichnen: 3D-Punkte projizieren, nach Tiefe sortieren, als SVG ausgeben ===== */
+const f=v=>v.toFixed(1);
+let box=null;
+function camera([yaw,tilt]){
+  const a=yaw*RAD,b=tilt*RAD;
+  return v=>{const sx=v[0]*C(a)+v[2]*S(a),d=-v[0]*S(a)+v[2]*C(a);return [sx,-(v[1]*C(b)-d*S(b)),d*C(b)+v[1]*S(b)];};
+}
+const ring=Array.from({length:14},(_,i)=>[C(i/14*2*Math.PI),S(i/14*2*Math.PI)]);
+function hull(list){                      // konvexe Hülle aus Kreisen = verjüngte Körperteile
+  const pts=[];for(const [q,r] of list){for(const [c,s] of ring)pts.push([q[0]+c*r,q[1]+s*r]);
+    if(box){box[0]=Math.min(box[0],q[0]-r);box[1]=Math.min(box[1],q[1]-r);box[2]=Math.max(box[2],q[0]+r);box[3]=Math.max(box[3],q[1]+r);}}
+  pts.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const half=ps=>{const o=[];for(const p of ps){while(o.length>1){const a=o[o.length-2],b=o[o.length-1];if((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])<=0)o.pop();else break;}o.push(p);}o.pop();return o;};
+  return 'M'+[...half(pts),...half(pts.reverse())].map(p=>f(p[0])+','+f(p[1])).join('L')+'Z';
+}
+function draw(ex,s,t){
+  const cam=camera(ex.cam),P=[],front=Math.abs(ex.cam[0])>=60;
+  const part=(pts,col,bias=0)=>{const q=pts.map(([v,r])=>[cam(v),r]);P.push([q.reduce((a,b)=>a+b[0][2],0)/q.length+bias,`<path d="${hull(q)}" fill="var(--${col})" stroke="var(--edge)" stroke-width=".7"/>`]);};
+  const far=front?'':'2';
+  for(const [l,n] of [[s.legR,''],[s.legL,far]]){
+    part([[l.hip,8.6],[l.mid,6]],'leg'+n);part([[l.mid,6],[l.end,3.9]],'leg'+n);
+    const heel=add(add(l.end,l.fw,-4),l.fu,-4.6),toe=add(add(l.end,l.fw,14),l.fu,-5);
+    part([[l.end,4],[heel,3.4],[toe,3]],'shoe'+n);
+  }
+  part([[s.hipR,8.6],[s.hipL,8.6],[add(s.shR,s.u,-3),7.6],[add(s.shL,s.u,-3),7.6]],'torso');
+  part([[s.Sh,5],[add(s.Sh,s.hu,12),4.6]],'skin');
+  for(const [a,n] of [[s.armR,''],[s.armL,far]]){part([[a.sh,5.6],[a.mid,4.1]],'skin'+n,1);part([[a.mid,4.1],[a.end,3]],'skin'+n,1);part([[a.end,4]],'skin'+n,4);}
+  part([[add(add(s.head,s.hf,-1.6),s.hu,1.6),10.4]],'hair',-4);
+  part([[add(add(s.head,s.hf,1.8),s.hu,-1.6),9.3],[add(add(s.head,s.hf,1),s.hu,-6),6.4]],'skin',.2);
+  part([[add(add(s.head,s.hf,10.6),s.hu,-1.5),2],[add(add(s.head,s.hf,8),s.hu,1.5),1.4]],'skin',.3);
+  if(s.grip){
+    const g=(b,d)=>cam(add(add(s.grip,s.bar,b),s.dir,d)),h=[g(-5.5,11),g(-7,3),g(-4.6,-1.6),g(4.6,-1.6),g(7,3),g(5.5,11)];
+    P.push([cam(add(s.grip,s.dir,4))[2],`<path d="M${h.map(q=>f(q[0])+','+f(q[1])).join('L')}" fill="none" stroke="var(--handle)" stroke-width="3.3" stroke-linejoin="round"/>`]);
+    part([[s.ball,10.5]],'bell');
+    const b=cam(s.ball);P.push([b[2]+.1,`<circle cx="${f(b[0]-3.4)}" cy="${f(b[1]-3.8)}" r="2.6" fill="var(--shine)"/>`]);
+  }
+  P.sort((a,b)=>a[0]-b[0]);
+  const flat=v=>[v[0],0,v[2]],sh=[s.legR.end,s.legL.end,s.H,s.Sh,...(s.ball?[s.ball]:[])].map(v=>[cam(flat(v)),9]);
+  let bg='';
+  if(ex.scroll){for(let i=-4;i<5;i++){const x=((i*40-t*ex.scroll)%200+300)%200-100,a=cam([x,0,-30]),b=cam([x,0,30]);bg+=`<path d="M${f(a[0])},${f(a[1])}L${f(b[0])},${f(b[1])}" stroke="var(--floor)" stroke-width="2" opacity="${f(Math.min(1,(100-Math.abs(x))/40))}"/>`;}}
+  bg+=`<path d="${hull(sh)}" fill="var(--shadow)"/>`;
+  if(ex.bench){const [x0,x1,y,z0,z1]=ex.bench,c=(x,y,z)=>[cam([x,y,z]),.6];
+    bg+=`<path d="${hull([c(x0,0,z0),c(x1,0,z0),c(x0,0,z1),c(x1,0,z1),c(x0,y,z0),c(x1,y,z0),c(x0,y,z1),c(x1,y,z1)])}" fill="var(--bench2)"/><path d="${hull([c(x0,y,z0),c(x1,y,z0),c(x0,y,z1),c(x1,y,z1)])}" fill="var(--bench)"/>`;}
+  return bg+P.map(q=>q[1]).join('');
+}
+function prepare(ex){                     // Ausschnitt einmalig aus dem ganzen Ablauf berechnen
+  ex.cam=ex.cam||[-28,9];ex.pose=compile(ex);box=[1e9,1e9,-1e9,-1e9];
+  for(let i=0;i<32;i++){const s=solve(ex,ex.pose(i/32));draw({...ex,scroll:0},s,i/32);}
+  const w=Math.max(box[2]-box[0],box[3]-box[1],120)+14,cx=(box[0]+box[2])/2;ex.view=[cx-w/2,box[3]+7-w,w,w];box=null;
+}
+/* links=true spiegelt die ganze Figur: gleiche Übung, andere Seite */
+function render(ex,t,links=false){
+  const s=solve(ex,ex.pose(t)),g=draw(ex,s,t);
+  return {s,svg:links?`<g transform="translate(${f(2*ex.view[0]+ex.view[2])} 0) scale(-1 1)">${g}</g>`:g};
+}
+
+/* ===== 3. Bausteine für Posen ===== */
+const two=(A,B,o={})=>[{t:0,...A},{t:o.a||.06,...A},{t:o.b||.46,...B},{t:o.c||.54,...B}];
+// Fuß auf dem Ballen: Ballen bleibt am Boden, Ferse hebt sich
+const ball=(s,bx,p,z)=>({[s+'x']:bx-12*C(p*RAD)+5.5*S(p*RAD),[s+'y']:2.5+12*S(p*RAD)+5.5*C(p*RAD),[s+'p']:p,[s+'z']:z});
+const WIDE={Rz:18,Lz:-18,Rt:18,Lt:18}, UP={x:0,y:92.2,tr:1}, SQ={x:-24,y:44,tr:24,hd:-14};
+const HINGE={x:-26,y:76,tr:58,hd:-22};
+const FLOOR={x:-25,y:52,tr:60,hd:-22};                       // Griff vom Boden
+const RACK={ra:102,rr:15,rz:-5,re:14,ka:15,kl:52}, OVER={ra:180,rr:54.4,rz:0,re:20,ka:-32,kl:26}, SUIT={ra:2,rr:54,ka:0,kl:0};
+const gob=(tr=0)=>({ra:72-tr*.75,rr:21,ka:-tr*.4});
+const FREE={la:62,lr:47,le:10};                              // freier Arm hält die Balance
+const LIE={x:0,y:11,tr:-90}, KNEES={Rx:44,Lx:44};
+const lift=(B,arm)=>({...B,...arm});
+// Unterarm dreht um einen festen Ellenbogen (Curl, Trizeps)
+const fold=(up,phi)=>{const dx=29*S(up*RAD)+26*S(phi*RAD),dy=29*C(up*RAD)+26*C(phi*RAD);let a=Math.atan2(dx,dy)/RAD;if(up>90&&a<0)a+=360;return {ra:a,rr:Math.min(54.6,Math.hypot(dx,dy))};};
+const plank=(cy,z=14)=>{const g=Math.sqrt(84.85**2-(z-9)**2),a=Math.asin((cy-15)/(g+49));return {x:-128+g*C(a),y:15+g*S(a),tr:90-a/RAD,hd:-18,Rx:-128,Ry:15,Rp:78,Lx:-128,Ly:15,Lp:78,Rz:z,Lz:-z,Rt:0,Lt:0};};
+// Gehen auf der Stelle mit laufendem Boden
+function walk(t,o){
+  const {step,front,duty,rise,lo,hi,off=0,heel}=o,D=2*step,p={x:0,tr:o.tr||2};
+  for(const [s,ph0,z] of [['R',0,9],['L',.5,-9]]){
+    const ph=(t+ph0)%1;let bx,pi,up=0;
+    if(ph<duty){bx=front-D*ph;pi=rise*smooth((ph-heel)/(duty-heel));}
+    else{const u=(ph-duty)/(1-duty);bx=front-D*duty+D*duty*smooth(u);pi=rise*(1-smooth(u*1.1));up=S(Math.PI*u)*o.lift;}
+    Object.assign(p,ball(s,bx+12,pi,z));p[s+'y']+=up;
+  }
+  p.y=(lo+hi)/2-(hi-lo)/2*C(4*Math.PI*(t-off));return p;
+}
+const GO={step:34,front:20,duty:.6,rise:34,lo:89.4,hi:91.4,off:.05,heel:.32,lift:6};
+const LUNGEGO={step:60,front:29,duty:.56,rise:60,lo:50,hi:89.5,off:.04,heel:.22,lift:9,tr:4};
+// Beinarbeit der Ausfallschritte, kombinierbar mit jedem Griff
+const BACK=[
+  {t:0,...UP},{t:.05,...UP},
+  {t:.22,x:-9,y:84,tr:4,...ball('L',-27,30,-10),Ly:22},
+  {t:.37,x:-20,y:71,tr:6,...ball('L',-60,48,-10)},
+  {t:.52,x:-26,y:51,tr:7,...ball('L',-60,62,-10)},{t:.58,x:-26,y:51,tr:7,...ball('L',-60,62,-10)},
+  {t:.74,x:-18,y:73,tr:6,...ball('L',-60,48,-10)},
+  {t:.88,x:-6,y:86,tr:3,...ball('L',-20,26,-10),Ly:21}];
+const FWD=[
+  {t:0,...UP},{t:.05,...UP},
+  {t:.2,x:9,y:88,tr:3,Rx:34,Ry:20,Rp:-6},
+  {t:.35,x:26,y:74,tr:5,Rx:60,Lx:3,...ball('L',12,34,-10)},
+  {t:.5,x:33,y:51,tr:6,Rx:60,...ball('L',12,62,-10)},{t:.56,x:33,y:51,tr:6,Rx:60,...ball('L',12,62,-10)},
+  {t:.7,x:22,y:76,tr:3,Rx:60,...ball('L',12,34,-10)},
+  {t:.85,x:6,y:89,tr:1,Rx:30,Ry:19,Rp:-4}];
+const HOLD={suit:{name:'Kettlebell am Arm',base:{...SUIT},bar:'x'},goblet:{name:'Goblet',base:gob(5),grip:'both'},rack:{name:'Rack',base:RACK},over:{name:'Überkopf',base:OVER}};
+const SWB={...HINGE,ra:-42,rr:50,ka:-74}, SWT={x:1,y:92.2,tr:-3};
+const swing=(top,mid)=>[{t:0,...SWB},{t:.2,x:-10,y:87,tr:24,hd:-8,ra:20,rr:51,ka:22},{t:.45,...SWT,...top},{t:.52,...SWT,...top},{t:.78,x:-8,y:87.5,tr:20,hd:-7,ra:18,rr:51,ka:16}];
+const ONEB={...HINGE,ra:-40,rr:50,rz:-13,ka:-72,la:-48,lr:48};
+const DIP={x:-3,y:84.5,tr:2};
+const ROWH={x:-22,y:80,tr:58,hd:-20};
+
+/* ===== 4. Übungen =====
+   slot: huefte knie druecken ziehen arme core | bereich: U Upper, L Lower, F Full Body
+   flags: E einseitig (Seitenwechsel) · G griffintensiv · T technisch anspruchsvoll · B Stuhl oder Bank · P Platz zum Gehen
+   familie: ähnliche Übungen, pro Runde höchstens eine */
+const EX=[];
+const ex=(id,name,slot,bereich,familie,muskel,flags,hint,dur,def)=>EX.push({id,name,slot,bereich,familie,muskel,flags,hint,dur,...def});
+
+/* Hüfte und Schwung */
+ex('deadlift','Kreuzheben','huefte','LF','kreuzheben','Gesäß, Rückseite','G','Rücken gerade, Hüfte nach hinten',3,{grip:'both',base:WIDE,keys:two({...UP,ra:3,rr:51},{...FLOOR,rw:1,rX:3,rY:27.5})});
+ex('suitcase-deadlift','Suitcase Deadlift','huefte','LF','kreuzheben','Gesäß, seitlicher Rumpf','EG','Nicht zur Seite kippen',3,{bar:'x',keys:two({...UP,...SUIT,rz:3},{x:-26,y:50,tr:52,hd:-20,rw:1,rX:4,rY:27.5,rZ:25,la:-2})});
+ex('sl-deadlift','Einbeiniges Kreuzheben','huefte','LF','kreuzheben','Gesäß, Rückseite','E','Hüfte bleibt waagerecht',3.6,{keys:[
+  {t:0,...UP,...SUIT},{t:.06,...UP,...SUIT},
+  {t:.3,x:-9,y:88,tr:42,hd:-12,Rx:-62,Ry:36,Rp:50,ra:0,rr:54,la:0},{t:.52,x:-14,y:85,tr:78,hd:-22,Rx:-95,Ry:76,Rp:84,ra:0,rr:54,la:0},{t:.6,x:-14,y:85,tr:78,hd:-22,Rx:-95,Ry:76,Rp:84,ra:0,rr:54,la:0},
+  {t:.82,x:-8,y:88.5,tr:38,hd:-11,Rx:-58,Ry:33,Rp:46,ra:0,rr:54}]});
+ex('swing','Swing beidhändig','huefte','LF','swing','Gesäß, Rückseite','G','Kraft aus der Hüfte',1.7,{grip:'both',base:WIDE,keys:swing({ra:86,rr:51,ka:84})});
+ex('swing-american','American Swing','huefte','F','swing','Gesäß, Schultern','GT','Rippen unten, kein Hohlkreuz',2.1,{grip:'both',base:WIDE,keys:[{t:0,...SWB},{t:.17,x:-10,y:87,tr:24,hd:-8,ra:20,rr:51,ka:22},{t:.31,...SWT,ra:88,rr:51,ka:88},{t:.47,...SWT,tr:-1,ra:172,rr:50,ka:172},{t:.53,...SWT,tr:-1,ra:172,rr:50,ka:172},{t:.69,...SWT,ra:88,rr:51,ka:88},{t:.84,x:-8,y:87.5,tr:20,hd:-7,ra:18,rr:51,ka:16}]});
+ex('swing-one','Swing einarmig','huefte','LF','swing','Gesäß, Rumpf','EG','Schultern gerade halten',1.7,{base:WIDE,keys:[{t:0,...ONEB},{t:.2,x:-10,y:87,tr:24,hd:-8,ra:20,rr:53,rz:-10,ka:22,la:-8},{t:.45,...SWT,ra:86,rr:53,rz:-7,ka:84,la:42,lr:50},{t:.52,...SWT,ra:86,rr:53,rz:-7,ka:84,la:42,lr:50},{t:.78,x:-8,y:87.5,tr:20,hd:-7,ra:18,rr:53,rz:-10,ka:16,la:-6}]});
+{const B={...ONEB,la:-48},Bl={...HINGE,la:-40,lr:50,lz:13,ka:-72,ra:-48,rr:48,sw:1},M=(s,sw)=>({x:s,y:87,tr:22,hd:-8,ka:20,sw,...(sw?{la:19,lr:53,lz:10,ra:-6,rr:53}:{ra:19,rr:53,rz:-10,la:-6})}),T=sw=>({...SWT,ra:84,rr:50,rz:-13,la:84,lr:50,lz:13,ka:82,sw});
+ex('swing-h2h','Hand-to-Hand Swing','huefte','LF','swing','Gesäß, Koordination','G','Oben kurz schweben, Hand wechseln',3.4,{base:WIDE,keys:[{t:0,...B},{t:.1,...M(-10,0)},{t:.21,...T(0)},{t:.26,...T(1)},{t:.39,...M(-8,1)},{t:.5,...Bl},{t:.6,...M(-10,1)},{t:.71,...T(1)},{t:.76,...T(0)},{t:.89,...M(-8,0)}]});}
+ex('clean','Clean aus dem Swing','huefte','F','clean','Ganzer Körper','EG','Eng am Körper, weich ablegen',2.6,{base:WIDE,keys:[{t:0,...ONEB},{t:.16,x:-10,y:87,tr:22,hd:-8,ra:16,rr:50,rz:-8,ka:14},{t:.3,...UP,ra:48,rr:27,rz:-4,re:35,ka:30,kl:18},{t:.42,x:-2,y:91,tr:0,...RACK},{t:.6,...UP,...RACK},{t:.74,...UP,ra:44,rr:30,rz:-4,re:30,ka:26,kl:14},{t:.87,x:-9,y:87,tr:22,hd:-8,ra:14,rr:51,rz:-9,ka:8}]});
+ex('clean-dead','Clean vom Boden','huefte','F','clean','Ganzer Körper','EG','Erst Beine, dann Zug',3,{base:WIDE,keys:[{t:0,...FLOOR,rw:1,rX:4,rY:27.5,rZ:5},{t:.08,...FLOOR,rw:1,rX:4,rY:27.5,rZ:5},{t:.26,x:-6,y:89,tr:14,hd:-6,ra:6,rr:50,rz:-9},{t:.36,...UP,ra:48,rr:27,rz:-4,re:35,ka:30,kl:18},{t:.46,x:-2,y:91,tr:0,...RACK},{t:.62,...UP,...RACK},{t:.75,...UP,ra:40,rr:32,rz:-4,re:28,ka:20,kl:12},{t:.87,x:-13,y:76,tr:36,hd:-14,ra:2,rr:52,rz:-9}]});
+ex('high-pull','High Pull','huefte','F','highpull','Gesäß, oberer Rücken','G','Ellenbogen führen, Hüfte explosiv',2,{grip:'both',cam:[-45,9],base:{...WIDE,Rz:23,Lz:-23,Rt:28,Lt:28},keys:[{t:0,...FLOOR,tr:54,y:50,rw:1,rX:3,rY:28},{t:.05,...FLOOR,tr:54,y:50,rw:1,rX:3,rY:28},{t:.28,x:-3,y:89,tr:8,ra:8,rr:48,re:30},{t:.45,...UP,y:91,ra:58,rr:21,re:122,ka:10},{t:.53,...UP,y:91,ra:58,rr:21,re:122,ka:10},{t:.74,x:-5,y:87,tr:12,ra:8,rr:48,re:30}]});
+ex('snatch','Snatch','huefte','F','snatch','Ganzer Körper','EGT','Hand oben durchstecken',2.8,{base:WIDE,keys:[{t:0,...ONEB},{t:.15,x:-10,y:87,tr:22,hd:-8,ra:18,rr:52,rz:-8,ka:18},{t:.27,...UP,ra:82,rr:36,re:35,ka:85},{t:.36,...UP,ra:142,rr:44,re:30,ka:170,kl:5},{t:.45,...UP,...OVER,ka:328},{t:.6,...UP,...OVER,ka:328},{t:.72,...UP,ra:120,rr:42,re:30,ka:130,kl:5},{t:.84,...UP,x:-3,tr:6,ra:50,rr:45,re:12,ka:50},{t:.92,x:-14,y:85,tr:30,hd:-10,ra:2,rr:52,rz:-9,ka:-8}]});
+ex('good-morning','Good Morning','huefte','LF','hinge','Rückseite, unterer Rücken','','Langsam, Rücken bleibt lang',3.4,{grip:'both',keys:two({...UP,...gob(0)},{x:-20,y:88.5,tr:72,hd:-22,ra:4,rr:22,ka:-38},{b:.48,c:.54})});
+ex('glute-bridge','Glute Bridge','huefte','LF','bruecke','Gesäß','','Oben kurz anspannen',2.6,{grip:'hip',base:{...KNEES,Rx:41,Lx:41},keys:two({...LIE},{x:-7.5,y:37,tr:-122,hd:32},{b:.42,c:.56})});
+ex('hip-thrust','Hip Thrust','huefte','LF','bruecke','Gesäß','B','Schultern auf Stuhl oder Sofa',2.6,{grip:'hip',bench:[-82,-46,38,-42,42],base:{Rx:47,Lx:47},keys:two({x:-3,y:24,tr:-62,hd:22},{x:3.5,y:47,tr:-90,hd:34},{b:.42,c:.56})});
+/* Beine */
+ex('goblet-squat','Goblet Squat','knie','LF','kniebeuge','Oberschenkel, Gesäß','','Brust aufrecht, Fersen am Boden',3.2,{grip:'both',base:WIDE,keys:two({...UP,...gob(0)},{...SQ,...gob(24)})});
+ex('goblet-pause','Goblet Squat mit Pause','knie','LF','kniebeuge','Oberschenkel, Gesäß','','Unten 2 Sekunden halten',5,{grip:'both',base:WIDE,keys:two({...UP,...gob(0)},{...SQ,...gob(24)},{a:.05,b:.32,c:.72})});
+ex('rack-squat','Front Squat im Rack','knie','LF','kniebeuge','Oberschenkel, Rumpf','E','Ellenbogen am Körper',3.2,{base:WIDE,keys:two({...UP,...RACK},{...SQ,tr:20,...RACK,ra:92,...FREE})});
+ex('overhead-squat','Overhead Squat','knie','F','kniebeuge','Beine, Schultern, Rumpf','ET','Arm bleibt senkrecht',3.8,{base:WIDE,keys:two({...UP,...OVER},{...SQ,x:-22,y:48,tr:17,...OVER,ra:184,...FREE})});
+for(const [mo,mn,keys,mh] of [['back','Ausfallschritt rückwärts',BACK,'Hinteres Knie kurz über dem Boden'],['fwd','Ausfallschritt vorwärts',FWD,'Vorn über die Ferse abdrücken']])
+  for(const h of mo==='back'?['suit','goblet','rack','over']:['goblet','rack','over']){const H=HOLD[h];
+    ex(`lunge-${mo}-${h}`,`${mn}, ${H.name}`,'knie',h==='over'?'F':'LF','ausfallschritt','Oberschenkel, Gesäß',h==='over'?'ET':'E',mh,3.4,{grip:H.grip,bar:H.bar,base:H.base,keys});}
+for(const h of ['goblet','rack','over']){const H=HOLD[h];
+  ex(`lunge-walk-${h}`,`Gehender Ausfallschritt, ${H.name}`,'knie',h==='over'?'F':'LF','ausfallschritt','Oberschenkel, Gesäß',{goblet:'P',rack:'EP',over:'EPT'}[h],'Lange Schritte, Rumpf aufrecht',4,{grip:H.grip,base:H.base,scroll:120,fn:t=>walk(t,LUNGEGO)});}
+ex('split-squat','Split Squat','knie','LF','splitsquat','Oberschenkel, Gesäß','E','Senkrecht auf und ab',2.8,{bar:'x',base:{...SUIT,Rx:28,...ball('L',-34,52,-10)},keys:two({x:-3,y:82,tr:3},{x:0,y:50,tr:5,...ball('L',-34,62,-10)})});
+ex('bulgarian','Bulgarian Split Squat','knie','LF','splitsquat','Oberschenkel, Gesäß','EB','Hinterer Fuß auf Stuhl',3,{bar:'x',bench:[-92,-58,40,-34,16],base:{...SUIT,Rx:14,Lx:-66,Ly:47,Lz:-10,Lp:158},keys:two({x:-6,y:86,tr:6},{x:-19,y:51,tr:15})});
+{const side=k=>({x:-15,y:45,z:37*k,tr:27,hd:-14,...gob(24)}),mid={x:-2,y:82,tr:6,...gob(4)};
+ex('cossack','Cossack Squat','knie','LF','cossack','Beine, Beweglichkeit','','Seite zu Seite, Bein gestreckt',4.6,{grip:'both',cam:[-74,9],base:{Rz:44,Lz:-44,Rt:30,Lt:30},keys:[{t:0,...mid},{t:.22,...side(1)},{t:.28,...side(1)},{t:.5,...mid},{t:.72,...side(-1)},{t:.78,...side(-1)}]});}
+/* Drücken */
+ex('strict-press','Strict Press','druecken','UF','schulterdruecken','Schultern, Trizeps','E','Gesäß fest, nicht zurücklehnen',2.8,{cam:[-45,9],keys:[{t:0,...UP,...RACK},{t:.06,...UP,...RACK},{t:.27,...UP,ra:152,rr:32,rz:1,re:42,ka:5,kl:44},{t:.47,...UP,...OVER},{t:.57,...UP,...OVER},{t:.8,...UP,ra:150,rr:31,rz:1,re:42,ka:5,kl:44}]});
+ex('push-press','Push Press','druecken','UF','schulterdruecken','Schultern, Beine','E','Kurz eintauchen, dann drücken',2.4,{cam:[-45,9],keys:[{t:0,...UP,...RACK},{t:.08,...UP,...RACK},{t:.2,...DIP,...RACK},{t:.32,...UP,ra:150,rr:32,re:38,ka:5,kl:44},{t:.44,...UP,...OVER},{t:.58,...UP,...OVER},{t:.8,...UP,ra:148,rr:30,re:38,ka:5,kl:44}]});
+ex('power-jerk','Power Jerk','druecken','F','jerk','Schultern, Beine','ET','Zweimal eintauchen, unter Arm landen',3,{keys:[{t:0,...UP,...RACK},{t:.08,...UP,...RACK},{t:.18,...DIP,...RACK},{t:.27,...UP,ra:150,rr:34,re:35,ka:5,kl:44},{t:.36,x:-9,y:78,tr:7,...OVER,Rz:15,Lz:-15},{t:.42,x:-9,y:78,tr:7,...OVER,Rz:15,Lz:-15},{t:.56,...UP,...OVER,Rz:15,Lz:-15},{t:.68,...UP,...OVER},{t:.86,...UP,ra:146,rr:30,re:35,ka:5,kl:44}]});
+{const SP={x:0,y:76,tr:2,...OVER,Lx:28,...ball('R',-24,44,11)};
+ex('split-jerk','Split Jerk','druecken','F','jerk','Schultern, Beine','ET','Füße vor und zurück, Arm fest',3.4,{keys:[{t:0,...UP,...RACK},{t:.07,...UP,...RACK},{t:.16,...DIP,...RACK},{t:.24,...UP,ra:150,rr:34,re:35,ka:5,kl:44},{t:.33,...SP},{t:.45,...SP},{t:.56,x:0,y:86,...OVER,Lx:8,...ball('R',-12,26,11)},{t:.64,...UP,...OVER},{t:.72,...UP,...OVER},{t:.87,...UP,ra:146,rr:30,re:35,ka:5,kl:44}]});}
+ex('floor-press','Floor Press','druecken','UF','bodendruecken','Brust, Trizeps','E','Oberarm kurz ablegen',2.8,{cam:[-24,14],base:{...LIE,...KNEES,la:84,lr:54,lz:-8},keys:two({ra:142,rr:36,re:28,ka:-70,kl:15},{ra:180,rr:54.4,re:28,ka:-62,kl:15},{b:.45,c:.57})});
+ex('pushup-kb','Liegestütz auf der Kettlebell','druecken','UF','liegestuetz','Brust, Trizeps','E','Kettlebell flach und stabil stellen',2.6,{cam:[-34,14],bar:'x',base:{rw:1,rX:4,rY:27.5,rZ:21,lw:1,lX:4,lY:3,lZ:-21,re:35,le:35},keys:two(plank(56.6),plank(33))});
+ex('pushup-renegade','Renegade-Liegestütz','druecken','UF','liegestuetz','Brust, Rücken, Rumpf','EG','Hüfte bleibt ruhig',4.2,{cam:[-34,14],bar:'x',base:{lw:1,lX:4,lY:3,lZ:-19,rw:1,rX:4,rY:27.5,rZ:21,re:25,le:30},keys:[{t:0,...plank(55.4,20)},{t:.24,...plank(34,20)},{t:.46,...plank(55.4,20)},{t:.52,...plank(55.4,20)},{t:.7,...plank(55.2,20),tw:-14,rX:-22,rY:50,rZ:21},{t:.77,...plank(55.2,20),tw:-14,rX:-22,rY:50,rZ:21},{t:.95,...plank(55.4,20)}]});
+ex('pushup','Liegestütz','druecken','UF','liegestuetz','Brust, Trizeps','','Körper bleibt eine Linie',2.4,{cam:[-34,14],grip:'none',base:{rw:1,rX:4,rY:3,rZ:22,lw:1,lX:4,lY:3,lZ:-22,re:35,le:35},keys:two(plank(54),plank(24))});
+ex('arnold-press','Arnold Press','druecken','UF','schulterdruecken','Schultern, Trizeps','E','Beim Drücken nach außen drehen',3.2,{cam:[-58,9],keys:[{t:0,...UP,ra:112,rr:21,rz:-9,re:-12,ka:70,kl:-8},{t:.07,...UP,ra:112,rr:21,rz:-9,re:-12,ka:70,kl:-8},{t:.26,...UP,ra:150,rr:26,rz:11,re:78,ka:30,kl:52},{t:.47,...UP,...OVER,re:45},{t:.57,...UP,...OVER,re:45},{t:.79,...UP,ra:150,rr:26,rz:11,re:78,ka:30,kl:52}]});
+/* Ziehen */
+ex('row','Vorgebeugtes Rudern','ziehen','UF','rudern','Rücken, Bizeps','EG','Hand am Oberschenkel abstützen',2.4,{support:'knee',bar:'x',base:{...ROWH,Rz:14,Lz:-14},keys:two({ra:0,rr:53},{ra:-36,rr:27,tw:-8,re:8})});
+ex('split-row','Split Row','ziehen','UF','rudern','Rücken, Bizeps','EG','Ellenbogen eng nach hinten',2.4,{support:'knee',bar:'x',base:{x:-20,y:74,tr:62,hd:-20,...ball('R',-38,24,11),Lx:22,Lz:-10},keys:two({ra:0,rr:53},{ra:-37,rr:27,tw:-8,re:8})});
+ex('gorilla-row','Gorilla Row','ziehen','UF','rudern','Rücken, Bizeps','EG','Jedes Mal am Boden absetzen',2.8,{support:'knee',cam:[-40,9],base:{x:-28,y:60,tr:70,hd:-26,Rz:24,Lz:-24,Rt:24,Lt:24},keys:two({rw:1,rX:8,rY:27.5,rZ:8},{ra:-40,rr:27,rz:3,tw:-12,re:12})});
+ex('row-both','Rudern beidhändig','ziehen','UF','rudern','Rücken, Bizeps','G','Zum Bauchnabel ziehen',2.4,{grip:'both',base:{...ROWH,...WIDE},keys:two({ra:0,rr:50},{ra:-34,rr:25,re:30})});
+ex('upright-row','Aufrechtes Rudern','ziehen','UF','aufrecht','Schultern, Nacken','G','Ellenbogen höchstens schulterhoch',2.6,{grip:'both',cam:[-58,9],keys:two({...UP,ra:9,rr:50,re:30},{...UP,ra:50,rr:22,re:114,ka:6})});
+ex('pullover','Pullover','ziehen','UF','pullover','Latissimus, Brust','','Rippen unten, langsam führen',3.4,{grip:'both',cam:[-24,14],base:{...LIE,...KNEES},keys:two({ra:180,rr:49,ka:180},{ra:253,rr:49,ka:253},{b:.48,c:.55})});
+/* Arme und Schultern */
+{const cu=(k,o)=>[[0,8],[.06,8],[.2,50],[.33,95],[.46,136],[.54,136],[.68,95],[.82,50]].map(([t,p])=>({t,...UP,...fold(4,p),...k(p),...o}));
+ex('curl','Biceps Curl','arme','U','curl','Bizeps','G','Ellenbogen bleiben am Körper',2.8,{grip:'both',gap:5,keys:cu(p=>({ka:p*.9}))});
+ex('hammer-curl','Hammer Curl einarmig','arme','U','curl','Bizeps, Unterarm','EG','Handgelenk gerade halten',2.8,{bar:'x',keys:cu(p=>({ka:p>100?10:0,kl:p>100?34:p*.1,rz:2}))});}
+{const tri=(o)=>[[0,180],[.06,180],[.25,225],[.46,292],[.54,292],[.76,225]].map(([t,p])=>({t,...UP,...fold(170,p),ka:p,re:12,le:12,...o}));
+ex('triceps','Triceps Extension beidhändig','arme','U','trizeps','Trizeps','','Ellenbogen zeigen nach oben',2.8,{grip:'both',cam:[-20,9],keys:tri({})});
+ex('triceps-one','Triceps Extension einarmig','arme','U','trizeps','Trizeps','E','Oberarm bleibt senkrecht',2.8,{cam:[-20,9],keys:tri({rz:-4})});}
+ex('skullcrusher','Skullcrusher','arme','U','trizeps','Trizeps','','Nur die Unterarme bewegen',2.8,{grip:'both',cam:[-24,14],base:{...LIE,...KNEES},keys:[[0,180],[.06,180],[.25,220],[.46,280],[.54,280],[.76,220]].map(([t,p])=>({t,...fold(184,p),ka:p}))});
+ex('halo','Halo','arme','UF','halo','Schultern, Rumpf','','Eng um den Kopf kreisen',5,{grip:'both',cam:[-66,12],base:{re:55,le:55,rw:1,ka:180},fn:t=>{const a=2*Math.PI*(t<.5?smooth(t*2):1-smooth(t*2-1)),c=C(a);return {rX:1+20*c,rY:149+(c>0?-10*c:4*c),rZ:21*S(a),re:55+20*Math.abs(S(a)),le:55+20*Math.abs(S(a))};}});
+{ex('around-body','Around the Body','arme','UF','kreisen','Rumpf, Griff','G','Hüfte bleibt ruhig',2.6,{cam:[-62,14],base:{rw:1,lw:1,re:35,le:35},fn:t=>{const a=2*Math.PI*t,x=c=>1+(c>0?23:20)*c,z=Math.abs(S(a))*27,X=x(C(a));return {rX:X,rY:97,rZ:z,lX:X,lY:97,lZ:-z,sw:a<Math.PI?0:1};}});
+ex('figure-8','Figure 8','arme','UF','kreisen','Rumpf, Beine, Griff','G','Tief bleiben, Rücken gerade',3.4,{cam:[-62,16],base:{x:-22,y:62,tr:58,hd:-22,Rz:27,Lz:-27,Rt:22,Lt:22,rw:1,lw:1,re:10,le:10},fn:t=>{const right=t<.5,u=(t*2)%1,b=2*Math.PI*u,px=5-17*S(b),pz=23-23*C(b),meet=[5,50,0],rest=[14,56,26];
+  const busy=[px,50,pz],idle=u<.3?mix(meet,rest,smooth(u/.3)):u>.68?mix(rest,meet,smooth((u-.68)/.32)):rest,R=right?busy:idle,Lh=right?idle:busy;
+  return {rX:R[0],rY:R[1],rZ:R[2],lX:Lh[0],lY:Lh[1],lZ:-Lh[2],sw:right?0:1};}});}
+/* Rumpf, Tragen, Ganzkörper */
+{const A={...OVER,rr:54.4},K=(t,o)=>({t,...A,...o});
+const s1={...LIE,Rx:42,Lx:80,Lz:-22,lw:1,lX:-40,lY:3,lZ:-70},s2={x:0,y:11,tr:-62,hd:14,Rx:42,Lx:80,Lz:-22,lw:1,lX:-38,lY:3,lZ:-44,le:40},s3={x:0,y:11,tr:-38,hd:6,Rx:42,Lx:80,Lz:-22,lw:1,lX:-40,lY:3,lZ:-37};
+const s45={x:0,y:31.5,tr:-47,sl:-30,hd:14,Rx:42,Lx:48,Ly:13,Lz:-24,Lp:8,lw:1,lX:-35,lY:3,lZ:-44};
+const s4={x:2,y:31,tr:-61,hd:22,Rx:42,Lx:74,Lz:-24,lw:1,lX:-42,lY:3,lZ:-34},s5={x:-4,y:42,tr:-24,sl:-58,hd:8,Rx:42,Lx:14,Ly:13,Lz:-20,Lp:20,lw:1,lX:-24,lY:3,lZ:-56},s6={x:-2,y:50,tr:-8,sl:-68,Rx:42,...ball('L',-34,72,-13),lw:1,lX:-12,lY:3,lZ:-57},s7={x:2,y:51,tr:2,Rx:42,...ball('L',-34,72,-11)},s8={x:26,y:78,tr:10,Rx:42,...ball('L',-6,56,-11)},s9={x:42,y:92.2,tr:1,Rx:42,Lx:42};
+ex('tgu','Turkish Get-up','core','F','tgu','Ganzer Körper','ET','Arm bleibt immer senkrecht',14,{cam:[-34,12],keys:[K(0,s1),K(.03,s1),K(.1,s2),K(.15,s3),K(.21,s4),K(.245,s45),K(.28,s5),K(.34,s6),K(.39,s7),K(.45,s8),K(.5,s9),K(.54,s9),K(.59,s8),K(.65,s7),K(.7,s6),K(.76,s5),K(.795,s45),K(.83,s4),K(.89,s3),K(.94,s2)]});}
+ex('windmill','Windmill','core','F','windmill','Seitlicher Rumpf, Schultern','ET','Blick zur Kettlebell, Beine gestreckt',4.4,{cam:[-78,9],base:{Rz:26,Lz:-24,Rt:-8,Lt:38},keys:two({y:90.4,...OVER,la:0,lr:53,lz:-3},{x:-7,y:86,z:14,tr:22,sl:-68,...OVER,rr:54,la:2,lr:53.5,lz:4},{b:.47,c:.55})});
+ex('suitcase-carry','Suitcase Carry','core','F','tragen','Seitlicher Rumpf, Griff','EGP','Aufrecht gehen, nicht kippen',1.5,{bar:'x',scroll:68,base:{...SUIT,rz:4},fn:t=>({...walk(t,GO),la:14*C(2*Math.PI*t)})});
+ex('rack-walk','Rack Walk','core','F','tragen','Rumpf, oberer Rücken','EP','Handgelenk gerade, Rippen unten',1.5,{scroll:68,base:RACK,fn:t=>({...walk(t,GO),la:14*C(2*Math.PI*t)})});
+ex('waiter-walk','Waiter Walk','core','F','tragen','Schultern, Rumpf','EPT','Oberarm neben dem Ohr',1.6,{scroll:68,base:OVER,fn:t=>({...walk(t,GO),la:14*C(2*Math.PI*t)})});
+ex('march','Marsch auf der Stelle','core','LUF','tragen','Seitlicher Rumpf, Griff','EG','Knie hüfthoch, aufrecht bleiben',2,{bar:'x',base:{...SUIT,rz:4},fn:t=>{const u=s=>Math.pow(Math.max(0,S(2*Math.PI*(t+s))),.8);return {y:92,Rx:20*u(0),Ry:8+38*u(0),Rp:16*u(0),Lx:20*u(.5),Ly:8+38*u(.5),Lp:16*u(.5)};}});
+{const R0={rw:1,rX:4,rY:3,rZ:19},L0={lw:1,lX:4,lY:3,lZ:-19},g=(z)=>({x:-20,z}),K=(t,o)=>({t,...plank(52.4,24),...R0,...L0,...o});
+ex('plank-drag','Plank Drag','core','LUF','stuetz','Rumpf, Schultern','','Hüfte dreht nicht mit',4.6,{grip:'free',bar:'x',cam:[-52,24],base:{bX:-14,re:20,le:20},keys:[K(0,{bZ:23}),K(.05,{bZ:23}),K(.18,{bZ:23,lX:-14,lY:27.5,lZ:23,tw:6}),K(.38,{bZ:-23,lX:-14,lY:27.5,lZ:-23}),K(.5,{bZ:-23}),K(.55,{bZ:-23}),K(.68,{bZ:-23,rX:-14,rY:27.5,rZ:-23,tw:-6}),K(.88,{bZ:23,rX:-14,rY:27.5,rZ:23})]});}
+{const T=k=>({tw:-38*k,rX:8,rY:31,rZ:33*k,ka:0}),M={tw:0,rX:14,rY:54,rZ:0,ka:35};
+ex('russian-twist','Russian Twist','core','LUF','drehen','Schräge Bauchmuskeln','','Brustkorb dreht, nicht nur Arme',2.8,{grip:'both',cam:[-74,24],base:{x:0,y:11,tr:-34,hd:16,Rx:66,Lx:66,Ry:12,Ly:12,Rz:7,Lz:-7,rw:1,re:20},keys:[{t:0,...M},{t:.21,...T(1)},{t:.28,...T(1)},{t:.5,...M},{t:.71,...T(-1)},{t:.78,...T(-1)}]});}
+ex('thruster','Thruster','druecken','F','thruster','Ganzer Körper','E','Schwung aus den Beinen nutzen',3,{base:WIDE,keys:[{t:0,...UP,...RACK},{t:.05,...UP,...RACK},{t:.3,...SQ,tr:20,...RACK,ra:92,...FREE},{t:.36,...SQ,tr:20,...RACK,ra:92,...FREE},{t:.52,...UP,...RACK,ra:130,rr:24,re:30},{t:.64,...UP,...OVER},{t:.74,...UP,...OVER},{t:.88,...UP,ra:148,rr:30,re:38,ka:5,kl:44}]});
+ex('clean-press','Clean and Press','druecken','F','clean','Ganzer Körper','EG','Im Rack kurz stabilisieren',4,{base:WIDE,keys:[{t:0,...ONEB},{t:.11,x:-10,y:87,tr:22,hd:-8,ra:16,rr:50,rz:-8,ka:14},{t:.2,...UP,ra:48,rr:27,rz:-4,re:35,ka:30,kl:18},{t:.28,x:-2,y:91,tr:0,...RACK},{t:.38,...UP,...RACK},{t:.46,...UP,ra:150,rr:32,re:40,ka:5,kl:44},{t:.55,...UP,...OVER},{t:.62,...UP,...OVER},{t:.72,...UP,...RACK},{t:.77,...UP,...RACK},{t:.84,...UP,ra:44,rr:30,rz:-4,re:30,ka:26,kl:14},{t:.92,x:-9,y:87,tr:22,hd:-8,ra:14,rr:51,rz:-9,ka:8}]});
+ex('situp','Sit-up mit Kettlebell','core','LUF','situp','Bauch','','Langsam wieder ablegen',3.4,{grip:'both',base:{x:0,y:11,...KNEES,Rx:48,Lx:48},keys:two({tr:-90,ra:150,rr:27,ka:112},{tr:-4,ra:74,rr:27,ka:26},{b:.42,c:.52})});
+{const D={Rx:22,Ry:54,Lx:22,Ly:54,Rp:-10,Lp:-10};
+ex('dead-bug','Dead Bug mit Kettlebell','core','LUF','deadbug','Tiefe Bauchmuskeln','','Unterer Rücken bleibt am Boden',4.4,{grip:'both',cam:[-24,14],base:{...LIE,ra:180,rr:49,ka:180,...D},keys:[{t:0},{t:.05},{t:.24,Rx:80,Ry:20,Rp:-60},{t:.28,Rx:80,Ry:20,Rp:-60},{t:.48},{t:.55},{t:.74,Lx:80,Ly:20,Lp:-60},{t:.78,Lx:80,Ly:20,Lp:-60}]});}
+ex('forearm-plank','Unterarmstütz','core','LUF','stuetz','Rumpf','','Gesäß und Bauch anspannen',4,{grip:'none',cam:[-34,14],base:{rw:1,rX:25,rY:4,rZ:15,lw:1,lX:25,lY:4,lZ:-15},keys:two(plank(33),plank(34.2),{a:.02,b:.48,c:.52})});
+
+/* ===== 5. Galerie ===== */
+const SLOTS={huefte:'Hüfte und Schwung',knie:'Beine',druecken:'Drücken',ziehen:'Ziehen',arme:'Arme und Schultern',core:'Rumpf und Tragen'};
+const TAG={E:'einseitig',T:'Technik',B:'Stuhl/Bank',P:'Platz nötig'};
+EX.forEach(prepare);
+document.getElementById('n').textContent=EX.length;
+const root=document.getElementById('root'),seen=new Set();
+const io=new IntersectionObserver(l=>l.forEach(e=>e.isIntersecting?seen.add(e.target._ex):seen.delete(e.target._ex)),{rootMargin:'80px'});
+for(const s in SLOTS){
+  const list=EX.filter(e=>e.slot===s),sec=document.createElement('section');
+  sec.innerHTML=`<h2>${SLOTS[s]} <small>${list.length}</small></h2><div class="grid"></div>`;root.append(sec);
+  for(const e of list){
+    const fig=document.createElement('figure');fig._ex=e;
+    fig.innerHTML=`<svg viewBox="${e.view.map(v=>v.toFixed(1)).join(' ')}" role="img" aria-label="Animation: ${e.name}"></svg><figcaption>${e.name}<span>${e.hint}</span></figcaption><div class="tags">${[...e.flags].filter(k=>TAG[k]).map(k=>`<i>${TAG[k]}</i>`).join('')}</div>`;
+    e.svg=fig.firstChild;e.svg.innerHTML=render(e,0).svg;if(e.flags.includes('E'))fig.onclick=()=>e.links=!e.links;
+    sec.lastChild.append(fig);io.observe(fig);
+  }
+}
+requestAnimationFrame(function loop(ms){for(const e of seen)e.svg.innerHTML=render(e,ms/1000/e.dur%1,e.links).svg;requestAnimationFrame(loop);});
+</script></body></html>

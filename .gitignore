@@ -1,0 +1,8 @@
+node_modules
+dist
+dist-einzeldatei
+test-results
+playwright-report
+bilder
+*.tsbuildinfo
+.DS_Store
