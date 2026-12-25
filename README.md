@@ -25,6 +25,10 @@ Jeder Push auf `main` testet und veröffentlicht die App über GitHub Pages (`.g
 
 Die App-Icons in `public/` zeichnet `node scripts/icons.mjs`.
 
+## Neue Übung
+
+In Claude Code `/neue-uebung Name der Übung` eingeben. Der Ablauf steht in `.claude/skills/neue-uebung/SKILL.md`. `node scripts/filmstreifen.mjs <id>` zeigt eine Übung in 10 Einzelbildern.
+
 ## Aufbau
 
 | Ordner | Inhalt |
