@@ -2,7 +2,7 @@ import './ui/stil.css';
 import type {Einstellungen} from './einstellungen';
 import {richteOfflineEin} from './plattform/aktualisierung';
 import {Wachhalten} from './plattform/wachhalten';
-import {fixiere,mischePlan,passePlanAn,setzeAusschluss,tauscheUebung,type Planstand} from './plan/planstand';
+import {fixiere,mischePlan,passePlanAn,setzeAusschluss,sortiere,tauscheUebung,type Planstand} from './plan/planstand';
 import {zufallMitSeed,zufallsSeed} from './plan/zufall';
 import {lade,sichere} from './speicher';
 import {Sprache} from './ton/sprache';
@@ -39,6 +39,7 @@ const start=baueEinstellungen({
   mische:()=>setze(mischePlan(einst,plan,z)),
   tausche(id){const n=tauscheUebung(einst,plan,id,z);setze(n??plan,n?'':`Für „${uebung(id)!.name}“ gibt es mit deiner Auswahl gerade keinen Ersatz.`);},
   fixiere:id=>setze(fixiere(plan,id)),
+  sortiere:ids=>setze(sortiere(plan,ids)),
   schliesseAus(id,aus){setze(setzeAusschluss(einst,plan,id,aus,z),aus?`„${uebung(id)!.name}“ kommt nicht mehr vor. Rückgängig machst du das in der Übungsauswahl.`:'');},
   start:starteWorkout,
   alleUebungen:zeigeGalerie,

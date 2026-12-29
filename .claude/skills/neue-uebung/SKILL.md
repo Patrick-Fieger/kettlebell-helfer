@@ -39,7 +39,7 @@ ex('id','Name','slot','bereich','familie','Muskeln','flags','Technikhinweis',dau
 | `slot` | `huefte` `knie` `druecken` `ziehen` `arme` `core` |
 | `bereich` | Zeichen aus `U` `L` `F`. Der Slot muss im Muster des Bereichs vorkommen: U = druecken, ziehen, core, arme; L = knie, huefte, core; F = alle |
 | `familie` | Ähnliche Übungen teilen sich eine Familie, pro Runde kommt höchstens eine dran. Bestehende bevorzugen |
-| `muskel` | ein bis drei Muskelgruppen, zuerst die wichtigste |
+| `muskel` | ein bis drei Muskelgruppen, zuerst die wichtigste. Die erste Angabe zählt als Hauptmuskel für die ausgewogene Auswahl und muss in `src/plan/muskeln.ts` stehen |
 | `flags` | `E` einseitig (Seitenwechsel zur Hälfte), `G` griffintensiv, `T` technisch anspruchsvoll, `B` Stuhl oder Bank (braucht `bench`), `P` Platz zum Gehen (braucht `scroll`) |
 | `hint` | ein Technikhinweis, höchstens 40 Zeichen |
 | `dur` | Sekunden je sauberer Wiederholung, meist 2,4 bis 4 |

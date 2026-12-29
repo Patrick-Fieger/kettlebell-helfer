@@ -2,7 +2,8 @@ import {describe,expect,it} from 'vitest';
 import {STANDARD,type Einstellungen} from '../../src/einstellungen';
 import type {Bereich,Uebung} from '../../src/figur/typen';
 import {MUSTER,erzeugePlan,griffKonflikte,vorrat,ziehe,type Auswahl} from '../../src/plan/generator';
-import {LEER,fixiere,mischePlan,passePlanAn,setzeAusschluss,tauscheUebung} from '../../src/plan/planstand';
+import {hauptmuskel,muskelNachbarn,muskelUeberhang} from '../../src/plan/muskeln';
+import {LEER,fixiere,mischePlan,passePlanAn,setzeAusschluss,sortiere,tauscheUebung} from '../../src/plan/planstand';
 import {zufallMitSeed} from '../../src/plan/zufall';
 import {EX} from '../../src/uebungen/daten';
 
@@ -31,7 +32,7 @@ function familienPassen(p:Uebung[],a:Auswahl){
 
 describe('Plan-Generator',()=>{
   for(const bereich of BEREICHE)it.each(ANZAHLEN)(`${bereich}, %i Übungen, ${SEEDS} Seeds`,anzahl=>{
-    let konflikte=0;const fehler:string[]=[];
+    let konflikte=0,nebeneinander=0;const fehler:string[]=[];
     for(let seed=0;seed<SEEDS;seed++){
       const a=auswahl({bereich,technik:seed%2===1,bank:seed%3!==0,platz:seed%5!==0});
       const z=zufallMitSeed(seed),r=erzeugePlan({auswahl:a,anzahl,zufall:z}),p=alsUebung(r.ids),n=`Seed ${seed}: ${r.ids}`;
@@ -40,7 +41,9 @@ describe('Plan-Generator',()=>{
       if(!musterPasst(p,bereich))fehler.push(`Muster ${n}`);
       if(!familienPassen(p,a))fehler.push(`Familie ${n}`);
       if(p.some(e=>!e.bereich.includes(bereich)||(!a.technik&&e.flags.includes('T'))||(!a.bank&&e.flags.includes('B'))||(!a.platz&&e.flags.includes('P'))))fehler.push(`Schalter ${n}`);
-      konflikte+=griffKonflikte(p);
+      konflikte+=griffKonflikte(p);nebeneinander+=muskelNachbarn(p);
+      if(muskelUeberhang(p,p.map(e=>e.slot)))fehler.push(`Muskeln ${n}`);
+      if(p.filter(e=>hauptmuskel(e)==='schultern').length>(anzahl>=6?2:1))fehler.push(`Schultern ${n}`);
       // Shuffle mit einer fixierten und zwei ausgeschlossenen Übungen
       const fest=seed%anzahl,aus=[r.ids[(fest+1)%anzahl]!,r.ids[(fest+2)%anzahl]!],b={...a,ausgeschlossen:aus};
       const s=erzeugePlan({auswahl:b,anzahl,gehalten:new Map([[fest,r.ids[fest]!]]),vorher:r.ids,zufall:z});
@@ -50,6 +53,7 @@ describe('Plan-Generator',()=>{
       if(s.ids.filter((i,k)=>k!==fest&&!r.ids.includes(i)).length<Math.ceil((anzahl-1)/2))fehler.push(`zu wenig neu ${n} -> ${s.ids}`);
     }
     expect(fehler.slice(0,5)).toEqual([]);
+    expect(nebeneinander/SEEDS,'gleicher Hauptmuskel nebeneinander je Plan').toBeLessThan(.1);
     expect(konflikte/SEEDS,'griffintensive Nachbarn je Plan').toBeLessThan(.1);
   });
 
@@ -92,6 +96,11 @@ describe('Planstand',()=>{
       let m=x;for(let k=0;k<5;k++){m=mischePlan(ein,m,z);expect(m.ids).not.toContain(id);}
       expect(setzeAusschluss(ein,m,id,false,z).ausgeschlossen).toEqual([]);
     }
+  });
+  it('eigene Reihenfolge bleibt erhalten, fremde Listen werden ignoriert',()=>{
+    const z=zufallMitSeed(9),p=fixiere(mischePlan(e(),LEER,z),'x'),um=[...p.ids].reverse();
+    expect(sortiere(p,um).ids).toEqual(um);expect(passePlanAn(e({uebungen:6}),sortiere(p,um),z).ids.slice(0,5)).toEqual(um);
+    expect(sortiere(p,um.slice(1)).ids).toEqual(p.ids);expect(sortiere(p,[um[0]!,um[0]!,...um.slice(2)]).ids).toEqual(p.ids);
   });
   it('mehr oder weniger Übungen: der Rest des Plans bleibt, fixierte zuletzt gekürzt',()=>{
     for(let s=0;s<200;s++){

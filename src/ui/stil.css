@@ -63,6 +63,9 @@ button:disabled{opacity:.35;cursor:default}
 .plan li{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:center;background:var(--karte);border-radius:16px;padding:8px 12px 4px 8px}
 .plan .fest{box-shadow:inset 0 0 0 2px var(--blau)}
 .mini{aspect-ratio:1}
+.plan li{position:relative}.wer h3,.wer p{padding-right:34px}
+.griff{position:absolute;top:2px;right:2px;width:44px;height:48px;display:grid;place-items:center;color:var(--leise);touch-action:none;cursor:grab}
+.plan .zieht{z-index:1;box-shadow:0 10px 28px rgba(15,27,45,.28);cursor:grabbing}
 .wer h3{font-size:16px;line-height:1.25}.wer p{color:var(--leise);font-size:14px;line-height:1.3;margin-top:2px}
 .taten{display:flex;flex-wrap:wrap;column-gap:10px}
 .taten button{min-height:44px;font-size:14px;font-weight:600;color:var(--blau)}

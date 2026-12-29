@@ -47,6 +47,11 @@ export function fixiere(p:Planstand,id:string):Planstand{
   return {...p,fixiert:p.fixiert.includes(id)?p.fixiert.filter(f=>f!==id):[...p.fixiert,id]};
 }
 
+/** Eigene Reihenfolge. Inhalt und Fixierungen bleiben; eine Liste, die nicht zum Plan passt, wird ignoriert. */
+export function sortiere(p:Planstand,ids:readonly string[]):Planstand{
+  return ids.length===p.ids.length&&new Set(ids).size===ids.length&&ids.every(id=>p.ids.includes(id))?{...p,ids:[...ids]}:p;
+}
+
 /** Schließt eine Übung aus oder nimmt sie wieder auf. Der Plan wird sofort angepasst. */
 export function setzeAusschluss(e:Einstellungen,p:Planstand,id:string,aus:boolean,z:Zufall):Planstand{
   let n:Planstand={...p,ausgeschlossen:[...p.ausgeschlossen.filter(x=>x!==id),...(aus?[id]:[])]};

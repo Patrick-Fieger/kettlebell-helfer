@@ -1,5 +1,6 @@
 import type {Bereich,Slot,Uebung} from '../figur/typen';
 import {EX} from '../uebungen/daten';
+import {hauptmuskel,muskelGrenze,muskelNachbarn,muskelUeberhang} from './muskeln';
 import {mische,waehle,type Zufall} from './zufall';
 
 export const MUSTER:Record<Bereich,Slot[]>={
@@ -53,6 +54,12 @@ export function ziehe(kandidaten:readonly Uebung[],z:Zufall):Uebung{
 /** Behält die Vorauswahl nur, wenn dann noch etwas übrig ist. */
 const bevorzugt=(liste:Uebung[],test:(e:Uebung)=>boolean)=>{const l=liste.filter(test);return l.length?l:liste;};
 
+/* Lieber Übungen, deren Hauptmuskel noch nicht ausgereizt ist und nicht direkt daneben steht */
+function ausgewogen(k:Uebung[],da:readonly (Uebung|undefined)[],nachbarn:readonly (Uebung|undefined)[],slots:readonly Slot[]):Uebung[]{
+  const zahl=(m:string)=>da.filter(d=>d&&hauptmuskel(d)===m).length,neben=new Set(nachbarn.flatMap(n=>n?[hauptmuskel(n)]:[]));
+  return bevorzugt(bevorzugt(k,e=>zahl(hauptmuskel(e))<muskelGrenze(hauptmuskel(e),slots)),e=>!neben.has(hauptmuskel(e)));
+}
+
 export interface PlanAuftrag{
   auswahl:Auswahl;anzahl:number;
   /** Diese Übungen bleiben an ihrem Platz. */
@@ -93,17 +100,19 @@ export function erzeugePlan({auswahl,anzahl,gehalten=new Map(),vorher=[],zufall:
       if(!stufe)continue;
       let k=stufe;
       if(sollNeu.has(i))k=bevorzugt(k,e=>!alt.has(e.id));
+      k=ausgewogen(k,plan,[plan[(i+anzahl-1)%anzahl],plan[(i+1)%anzahl]],slots);
       if(griff(plan[(i+anzahl-1)%anzahl])||griff(plan[(i+1)%anzahl]))k=bevorzugt(k,e=>!griff(e));
       const e=ziehe(k,z);plan[i]=e;
       if(full&&e.slot==='arme')armeFrei=false;
     }
     const neu=frei.filter(i=>plan[i]&&!alt.has(plan[i]!.id)).length;
     const fehlt=Math.max(0,Math.ceil(frei.length/2)-neu);
-    return {plan,strafe:fehlt*100+griffKonflikte(plan)};
+    return {plan,strafe:fehlt*1000+muskelUeberhang(plan.filter(e=>!!e),slots)*100+muskelNachbarn(plan)*3+griffKonflikte(plan)*2};
   };
 
   let best=versuch();
-  for(let n=1;n<120&&best.strafe>0;n++){const v=versuch();if(v.strafe<best.strafe)best=v;}
+  // Manche kleinen Mängel sind unvermeidlich. Dann nicht bis zum Schluss weitersuchen.
+  for(let n=1,ohne=0;n<120&&best.strafe>0&&(best.strafe>=100||ohne<60);n++){const v=versuch();if(v.strafe<best.strafe){best=v;ohne=0;}else ohne++;}
   const ids=best.plan.filter(e=>!!e).map(e=>e.id);
   return {ids,vollstaendig:ids.length===anzahl};
 }
@@ -118,6 +127,7 @@ export function tausche(ids:readonly string[],platz:number,auswahl:Auswahl,z:Zuf
   if(!offen.length)return null;
   let k=bevorzugt(offen,e=>!familie(e));
   const n=ids.length;
+  k=ausgewogen(k,andere,[andere[(platz+n-1)%n],andere[(platz+1)%n]],ids.map(id=>nach.get(id)!.slot));
   if(griff(andere[(platz+n-1)%n])||griff(andere[(platz+1)%n]))k=bevorzugt(k,e=>!griff(e));
   return ziehe(k,z).id;
 }

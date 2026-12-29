@@ -1,5 +1,6 @@
 import {expect,it} from 'vitest';
 import {MUSTER} from '../../src/plan/generator';
+import {GRUPPEN,hauptmuskel} from '../../src/plan/muskeln';
 import {EX} from '../../src/uebungen/daten';
 import {SLOTS} from '../../src/uebungen/katalog';
 
@@ -17,6 +18,7 @@ it.each(EX.map(e=>[e.id,e] as const))('%s hat gültige Felder',(_,e)=>{
   expect(e.dur).toBeGreaterThanOrEqual(1);
   expect(!!e.bench,'bench und Kennzeichen B gehören zusammen').toBe(e.flags.includes('B'));
   expect(!!e.scroll,'scroll und Kennzeichen P gehören zusammen').toBe(e.flags.includes('P'));
+  expect(Object.keys(GRUPPEN),'Hauptmuskel fehlt in muskeln.ts').toContain(hauptmuskel(e));
   // Der Generator zieht nur aus Slots, die im Muster eines Bereichs stehen
   for(const b of e.bereich as Iterable<'U'|'L'|'F'>)expect([...MUSTER[b],...(b==='F'?['arme']:[])]).toContain(e.slot);
   // Genau eine Bewegungsart; Keyframes beginnen bei 0 und steigen

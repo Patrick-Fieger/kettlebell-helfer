@@ -58,7 +58,7 @@ export class WorkoutScreen{
   zeige(){
     const s=this.ablauf.stand(),{phase}=s;
     this.pegel.style.transform=`scaleY(${s.anteil.toFixed(4)})`;
-    const lang=phase.dauer>=100,schluessel=[s.nr,s.rest,s.gesamtRest,s.laeuft,s.seite,s.wechselt].join();
+    const lang=phase.dauer-phase.wechsel>=100,schluessel=[s.nr,s.rest,s.gesamtRest,s.laeuft,s.seite,s.wechselt].join();
     if(schluessel===this.zuletzt)return;
     this.zuletzt=schluessel;
     const u=this.uebungen[phase.uebung]!,uebt=phase.art==='uebung',w=this.wurzel;

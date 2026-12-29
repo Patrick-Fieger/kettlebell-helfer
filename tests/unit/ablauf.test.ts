@@ -23,6 +23,10 @@ describe('Phasen und Gesamtdauer',()=>{
       expect(bauePhasen(z,Array(n).fill(false)).reduce((s,p)=>s+p.dauer,0)).toBe(gesamtdauer(z,n));
     }
   });
+  it('jeder Seitenwechsel kostet 2 Sekunden extra',()=>{
+    expect(gesamtdauer(STANDARD,5,3)).toBe(1310+4*3*2);
+    expect(bauePhasen(zeiten(),[true,false,true]).reduce((s,p)=>s+p.dauer,0)).toBe(gesamtdauer(zeiten(),3,2));
+  });
   it('kaputte Speicherdaten werden zu gültigen Einstellungen',()=>{
     expect(pruefeEinstellungen(null)).toEqual(STANDARD);
     expect(pruefeEinstellungen({runden:99,dauer:43,pause:'x',bereich:'Q',ansage:false})).toEqual({...STANDARD,runden:10,dauer:45,ansage:false});
@@ -38,17 +42,17 @@ describe('Ablauf',()=>{
 
   it('jeder Ton kommt genau einmal und pünktlich',()=>{
     lauf(80_000);
-    expect(log).toEqual(['ansage@0','3@7000','2@8000','1@9000','start@10000','wechsel@30000','3@47000','2@48000','1@49000','ende@50000',
-      'ansage@50000','3@67000','2@68000','1@69000','start@70000']);
+    expect(log).toEqual(['ansage@0','3@7000','2@8000','1@9000','start@10000','wechsel@30000','start@32000','3@49000','2@50000','1@51000','ende@52000',
+      'ansage@52000','3@69000','2@70000','1@71000','start@72000']);
   });
   it('kompletter Durchlauf trifft die Gesamtdauer, auch bei unregelmäßigen Ticks',()=>{
     for(const schritt of [10,16.7,333,1000]){
       neu([true,false,false]);
-      const soll=gesamtdauer(zeiten(),3);let ende=0;
+      const soll=gesamtdauer(zeiten(),3,1);let ende=0;
       while(!a.fertig&&t<1e7){t+=schritt;a.tick();if(a.fertig)ende=t-1000;}
       expect(ende/1000).toBeGreaterThanOrEqual(soll-1e-6);expect(ende/1000).toBeLessThan(soll+schritt/1000+1e-6);
       const zahl=(s:string)=>log.filter(x=>x.startsWith(s+'@')).length;
-      expect([zahl('start'),zahl('ende'),zahl('wechsel'),zahl('ansage'),zahl('3'),zahl('2'),zahl('1'),zahl('fertig')]).toEqual([6,6,2,6,12,12,12,1]);
+      expect([zahl('start'),zahl('ende'),zahl('wechsel'),zahl('ansage'),zahl('3'),zahl('2'),zahl('1'),zahl('fertig')]).toEqual([8,6,2,6,12,12,12,1]);
       expect(a.trainiert).toBeCloseTo(ende/1000,6);
     }
   });
@@ -64,13 +68,23 @@ describe('Ablauf',()=>{
     lauf(30_000);a.anhalten();a.weiter();lauf(500);
     expect(log.filter(x=>x.startsWith('wechsel'))).toHaveLength(1);
   });
+  it('beim Umgreifen steht die Übungszeit 2 Sekunden still, die Gesamtzeit läuft weiter',()=>{
+    lauf(30_000);const g=a.stand().gesamtRest;
+    expect(a.stand()).toMatchObject({restMs:20_000,wechselt:true,seite:'links'});
+    lauf(1000);expect(a.stand()).toMatchObject({restMs:20_000,wechselt:true,gesamtRest:g-1});
+    a.anhalten();t+=9000;a.weiter();
+    lauf(990);expect(a.stand()).toMatchObject({restMs:20_000,wechselt:true});
+    lauf(10);expect(a.stand()).toMatchObject({restMs:20_000,wechselt:false,seite:'links'});
+    lauf(1000);expect(a.stand().restMs).toBe(19_000);
+    expect(log.slice(-2).map(x=>x.split('@')[0])).toEqual(['wechsel','start']);
+  });
   it('Seitenwechsel genau zur Hälfte und nur bei einseitigen Übungen',()=>{
     neu([true,false,false],zeiten({dauer:45}));
     lauf(10_000+22_490);expect(a.stand().seite).toBe('rechts');
     lauf(10);expect(a.stand()).toMatchObject({seite:'links',wechselt:true});
     expect(log.at(-1)).toBe('wechsel@32500');
-    lauf(3000);expect(a.stand()).toMatchObject({seite:'links',wechselt:false});
-    lauf(22_500-3000+20_000+45_000);
+    lauf(2000);expect(a.stand()).toMatchObject({seite:'links',wechselt:false});
+    lauf(22_500+20_000+45_000);
     expect(log.filter(x=>x.startsWith('wechsel'))).toHaveLength(1);
     expect(a.stand().seite).toBeNull();
   });
@@ -87,13 +101,13 @@ describe('Ablauf',()=>{
     expect(a.fertig).toBe(true);expect(log.filter(x=>x.startsWith('fertig'))).toHaveLength(1);
   });
   it('Zurück startet neu, in den ersten 3 Sekunden geht es zur vorherigen Übung',()=>{
-    lauf(70_000+3000);a.zurueck();
+    lauf(72_000+3000);a.zurueck();
     expect(a.stand()).toMatchObject({rest:40,phase:{art:'uebung',uebung:1}});
     lauf(2990);a.zurueck();
     expect(a.stand()).toMatchObject({rest:40,phase:{art:'uebung',uebung:0}});
     a.zurueck();expect(a.stand()).toMatchObject({rest:40,phase:{art:'uebung',uebung:0}});
-    lauf(40_000);
-    expect(log.slice(-6).map(x=>x.split('@')[0])).toEqual(['wechsel','3','2','1','ende','ansage']);
+    lauf(42_000);
+    expect(log.slice(-7).map(x=>x.split('@')[0])).toEqual(['wechsel','start','3','2','1','ende','ansage']);
   });
   it('Zurück aus der Pause führt zur gerade beendeten Übung, im Vorlauf beginnt er neu',()=>{
     lauf(5000);a.zurueck();expect(a.stand()).toMatchObject({rest:10,phase:{art:'vorlauf'}});

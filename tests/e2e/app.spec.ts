@@ -54,9 +54,9 @@ for(const [width,height,rand] of GROESSEN)test(`Workout ohne Scrollen bei ${widt
 
 test('Einstellungen: Dauer live, Shuffle, Tauschen, Fixieren, Ausschließen, Speichern',async({page:s})=>{
   await s.setViewportSize({width:375,height:667});
-  const fehler=await oeffne(s,{runden:4,uebungen:5,dauer:40,pause:20,rundenpause:60},[]);
+  const fehler=await oeffne(s,{runden:4,uebungen:5,dauer:40,pause:20,rundenpause:60},['deadlift','pushup','goblet-squat','pullover','situp']);
   const ids=()=>s.locator('.plan li').evaluateAll(l=>l.map(e=>(e as HTMLElement).dataset.id!));
-  await expect(s.locator('.fuss strong')).toHaveText('21:50 min');
+  await expect(s.locator('.fuss strong')).toHaveText('21:50 min');       // ohne einseitige Übungen
   await s.click('[aria-label="Runden erhöhen"]');await expect(s.locator('.fuss strong')).toHaveText('27:30 min');
   expect(await ids()).toHaveLength(5);
   const fest=(await ids())[2]!;await s.click(`[data-id=${fest}] [aria-label$=fixieren]`);
@@ -69,6 +69,44 @@ test('Einstellungen: Dauer live, Shuffle, Tauschen, Fixieren, Ausschließen, Spe
   await s.click('label[for=s-technik]');await expect(s.getByText('Erst ohne Zeitdruck üben')).toBeVisible();
   expect(await s.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   expect(fehler).toEqual([]);
+});
+
+test('Plan sortieren: ziehen, Tastatur, bleibt gespeichert und gilt im Workout',async({page:s})=>{
+  await s.setViewportSize({width:375,height:667});
+  const A=['deadlift','pushup','goblet-squat','pullover','situp'],fehler=await oeffne(s,{uebungen:5},A);
+  const ids=()=>s.locator('.plan li').evaluateAll(l=>l.map(e=>(e as HTMLElement).dataset.id!));
+  await s.locator('[data-id=pullover] [aria-label$=fixieren]').click();
+  await s.evaluate(()=>scrollTo(0,9999));
+  const mitte=async(id:string)=>{const b=(await s.locator(`[data-id=${id}] .griff`).boundingBox())!;return [b.x+b.width/2,b.y+b.height/2] as const;};
+  const [x,y]=await mitte('situp'),[,oben]=await mitte('pushup');
+  await s.mouse.move(x,y);await s.mouse.down();
+  for(let i=1;i<=8;i++)await s.mouse.move(x,y+(oben-15-y)*i/8);
+  await expect(s.locator('.zieht')).toHaveCount(1);await s.mouse.up();
+  expect(await ids()).toEqual(['deadlift','situp','pushup','goblet-squat','pullover']);
+  await expect(s.locator('.zieht')).toHaveCount(0);
+  await s.locator('[data-id=situp] .griff').press('ArrowUp');
+  const neu=['situp','deadlift','pushup','goblet-squat','pullover'];expect(await ids()).toEqual(neu);
+  await expect(s.locator('[data-id=situp] .griff')).toBeFocused();
+  // Nur antippen ändert nichts
+  await s.locator('[data-id=pushup] .griff').click();expect(await ids()).toEqual(neu);
+  await s.reload();expect(await ids()).toEqual(neu);await expect(s.locator('.fest')).toHaveAttribute('data-id','pullover');
+  await s.click('.start');await expect(s.locator('.w-name')).toHaveText('Sit-up mit Kettlebell');
+  expect(fehler).toEqual([]);
+});
+
+test('Sortieren mit dem Finger scrollt die Seite am Rand mit',async({browser})=>{
+  const k=await browser.newContext({viewport:{width:375,height:667},hasTouch:true,isMobile:true}),s=await k.newPage();
+  const A=['deadlift','pushup','goblet-squat','pullover','situp','halo','swing','rack-squat'];
+  await s.addInitScript(x=>localStorage.setItem('kettlebell-helfer',x),JSON.stringify({einst:{...EINST,uebungen:8},ids:A,fixiert:[],ausgeschlossen:[]}));
+  await s.goto('/');await s.locator('[data-id=deadlift]').evaluate(e=>scrollTo(0,e.getBoundingClientRect().top+scrollY-120));
+  const b=(await s.locator('[data-id=deadlift] .griff').boundingBox())!,x=b.x+22,c=await k.newCDPSession(s),vorher=await s.evaluate(()=>scrollY);
+  const finger=(type:'touchStart'|'touchMove'|'touchEnd',y=0)=>c.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]});
+  await finger('touchStart',b.y+24);for(let y=b.y+40;y<560;y+=40)await finger('touchMove',y);
+  await expect.poll(()=>s.locator('.plan li').last().getAttribute('data-id')).toBe('deadlift');
+  expect(await s.evaluate(()=>scrollY)).toBeGreaterThan(vorher);
+  await finger('touchEnd');await expect(s.locator('.zieht')).toHaveCount(0);
+  await expect.poll(()=>s.evaluate(()=>JSON.parse(localStorage.getItem('kettlebell-helfer')!).ids.at(-1))).toBe('deadlift');
+  await k.close();
 });
 
 test('Gedrückthalten zählt weiter, ein Tippen zählt genau einmal',async({page:s})=>{
@@ -84,8 +122,10 @@ test('Ganzes Workout bis zum Abschluss, dann Nochmal',async({page:s})=>{
   await expect(s.locator('.w-name')).toHaveText('Ausfallschritt rückwärts, Kettlebell am Arm');
   await lauf(s,10);await expect(s.locator('.w-art')).toHaveText('ÜBUNG');await expect(s.locator('.w-seite')).toHaveText('Rechts');
   await lauf(s,5);await expect(s.locator('.w-seite')).toHaveText('Links');await expect(s.locator('.figur > g')).toHaveCount(1);
+  await expect(s.locator('.w-wechsel')).toHaveText('Seite wechseln');expect(await zeit(s)).toBe('5');
+  await lauf(s,2);await expect(s.locator('.w-wechsel')).toBeHidden();expect(await zeit(s)).toBe('5');
   await lauf(s,5);await expect(s.locator('.w-art')).toHaveText('PAUSE');await expect(s.locator('.w-name')).toHaveText('Liegestütz auf der Kettlebell');
-  await lauf(s,75);await expect(s.locator('.a-zeit')).toHaveText('1:35');
+  await lauf(s,81);await expect(s.locator('.a-zeit')).toHaveText('1:47');
   await s.click('text=Nochmal');expect(await zeit(s)).toBe('10');
   expect(fehler).toEqual([]);
 });
@@ -111,12 +151,12 @@ test('Töne, Ansage und Wake Lock im Browser: jeder Aufruf genau einmal',async({
     Object.defineProperty(navigator,'audioSession',{value:{type:'auto'}});
     Object.defineProperty(navigator,'wakeLock',{value:{request:async()=>{w.log.push('wach');return {released:false,release:async()=>{w.log.push('frei');}};}}});
   });
-  await oeffne(s);await s.click('.start');await lauf(s,21);
+  await oeffne(s);await s.click('.start');await lauf(s,23);
   const log=await s.evaluate(()=>(window as unknown as {log:string[]}).log);
   expect(log.filter(x=>x==='wach')).toHaveLength(1);
   expect(log.filter(x=>x.startsWith('Nächste'))).toEqual(['Nächste Übung: Ausfallschritt rückwärts, Kettlebell am Arm','Nächste Übung: Liegestütz auf der Kettlebell']);
-  // Vorlauf 3 Pieptöne, Start 2, Wechsel 2, Übung 3 Pieptöne, Ende 2 Stimmen
-  expect(log.filter(x=>/^(triangle|square|sawtooth)/.test(x))).toHaveLength(12);
+  // Vorlauf 3 Pieptöne, Start 2, Wechsel 2, Start links 2, Übung 3 Pieptöne, Ende 2 Stimmen
+  expect(log.filter(x=>/^(triangle|square|sawtooth)/.test(x))).toHaveLength(14);
   expect(await s.evaluate(()=>(navigator as unknown as {audioSession:{type:string}}).audioSession.type)).toBe('ambient');
   await s.click('.w-ende');await s.locator('.frage .zweit').click();
   await expect.poll(()=>s.evaluate(()=>(window as unknown as {log:string[]}).log.at(-1))).toBe('frei');

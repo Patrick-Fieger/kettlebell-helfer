@@ -1,14 +1,15 @@
 import {GRENZEN,alsZeit,begrenze,type Einstellungen,type SchalterFeld,type ZahlFeld} from '../einstellungen';
 import type {Bereich} from '../figur/typen';
 import type {Planstand} from '../plan/planstand';
-import {BEREICHE,kennzeichen,uebung} from '../uebungen/katalog';
+import {BEREICHE,einseitig,kennzeichen,uebung} from '../uebungen/katalog';
 import {gesamtdauer} from '../workout/phasen';
 import {Figur} from './animation';
 import {el,symbol} from './dom';
+import {zieheZeile} from './sortieren';
 
 export interface EinstellungsAktionen{
   aendere(teil:Partial<Einstellungen>):void;
-  mische():void;tausche(id:string):void;fixiere(id:string):void;schliesseAus(id:string,aus:boolean):void;
+  mische():void;tausche(id:string):void;fixiere(id:string):void;schliesseAus(id:string,aus:boolean):void;sortiere(ids:string[]):void;
   start():void;alleUebungen():void;tonTest(melde:(text:string)=>void):void;
 }
 export interface EinstellungsScreen{
@@ -67,6 +68,19 @@ export function baueEinstellungen(a:EinstellungsAktionen):EinstellungsScreen{
   const liste=el('ol',{class:'plan'}),meldung=el('p',{class:'meldung',role:'status'});
   const mangel=el('div',{class:'warnung mangel'});
   const dauer=el('strong',{}),start=el('button',{type:'button',class:'haupt start',click:()=>a.start()},symbol('play'),'Start');
+  const reihenfolge=()=>[...liste.children].map(li=>(li as HTMLElement).dataset.id!);
+  const griffTaste=(id:string,name:string)=>{
+    const b:HTMLButtonElement=el('button',{type:'button',class:'griff','aria-label':`${name} verschieben, auch mit Pfeil hoch und runter`,title:'Ziehen zum Sortieren',
+      contextmenu:x=>x.preventDefault(),
+      pointerdown:x=>zieheZeile(x as PointerEvent,b,liste,()=>a.sortiere(reihenfolge())),
+      keydown:x=>{
+        const r={ArrowUp:-1,ArrowDown:1}[(x as KeyboardEvent).key];if(!r)return;
+        x.preventDefault();
+        const ids=reihenfolge(),i=ids.indexOf(id),j=i+r;if(j<0||j>=ids.length)return;
+        [ids[i],ids[j]]=[ids[j]!,ids[i]!];a.sortiere(ids);b.focus();
+      }},symbol('griff'));
+    return b;
+  };
   const planTitel=el('h2',{});
 
   const zeilen=new Map<string,{li:HTMLLIElement;fix:HTMLButtonElement}>();
@@ -77,7 +91,8 @@ export function baueEinstellungen(a:EinstellungsAktionen):EinstellungsScreen{
       el('h3',{},u.name),el('p',{},[u.muskel,...kennzeichen(u)].join(' · ')),
       el('div',{class:'taten'},
         el('button',{type:'button','aria-label':`${u.name} tauschen`,click:()=>a.tausche(id)},'Tauschen'),fix,
-        el('button',{type:'button','aria-label':`${u.name} ausschließen`,click:()=>a.schliesseAus(id,true)},'Ausschließen'))));
+        el('button',{type:'button','aria-label':`${u.name} ausschließen`,click:()=>a.schliesseAus(id,true)},'Ausschließen'))),
+      griffTaste(id,u.name));
     return {li,fix};
   };
 
@@ -104,7 +119,7 @@ export function baueEinstellungen(a:EinstellungsAktionen):EinstellungsScreen{
     for(const z of zahlen)z.zeige();
     for(const s of [ansage,technik,bank,platz])s.i.checked=e[s.feld];
     technikHinweis.hidden=!e.technik;
-    dauer.textContent=`${alsZeit(gesamtdauer(e,e.uebungen))} min`;
+    dauer.textContent=`${alsZeit(gesamtdauer(e,e.uebungen,p.ids.filter(id=>einseitig(uebung(id)!)).length))} min`;
     auswahlInfo.textContent=p.ausgeschlossen.length?`${p.ausgeschlossen.length} ausgeschlossen`:'';
     ausBlock.hidden=!p.ausgeschlossen.length;
     ausListe.replaceChildren(...p.ausgeschlossen.map(id=>{const u=uebung(id)!;
